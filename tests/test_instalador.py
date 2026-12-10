@@ -8,6 +8,31 @@ from pathlib import Path
 
 @pytest.mark.skipif(os.name != "nt", reason="Requiere Windows")
 class TestInstalador:
+    def test_panel_actualiza_destinatarios_sin_configurar_remitente(self) -> None:
+        raiz = Path(__file__).resolve().parent.parent
+        contenido = (raiz / "2_PANEL_CONTROL.bat").read_text(encoding="utf-8")
+        contenido = contenido.replace(
+            r".\.venv\Scripts\python.exe principal.py", "echo python principal.py"
+        )
+        contenido = contenido.replace("\npause\n", "\n")
+        contenido = contenido.replace(
+            'set /p opcion="Seleccione una opcion (0-13): "', 'set "opcion=13"'
+        )
+        contenido = contenido.replace("goto MENU", "exit /b")
+        with tempfile.TemporaryDirectory() as temporal:
+            panel = Path(temporal) / "panel.bat"
+            panel.write_text(contenido, encoding="utf-8")
+            resultado = subprocess.run(
+                ["cmd.exe", "/d", "/c", str(panel)],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=15,
+            )
+        assert resultado.returncode == 0
+        assert resultado.stdout.count("--configurar-destinatarios") == 1
+        assert "--configurar-correo" not in resultado.stdout
+
     def ejecutar_simulacion(
         self, fallo_descarga: bool, hash_valido: bool = True
     ) -> tuple[subprocess.CompletedProcess, bool, str]:

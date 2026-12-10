@@ -20,9 +20,10 @@ echo   4. Enviar correo de prueba al remitente
 echo.
 echo   --- CONFIGURACION Y SOPORTE ---
 echo   5. Cambiar credenciales de Ariba
-echo   6. Cambiar correo remitente o destinatarios
+echo   6. Cambiar correo remitente y destinatarios
 echo   7. Resolver correo incierto (Marcar como ENVIADO)
 echo   8. Resolver correo incierto (Permitir REINTENTAR)
+echo  13. Cambiar solo destinatarios del correo
 echo.
 echo   --- TAREA PROGRAMADA Y MANTENIMIENTO ---
 echo   9. Activar (Habilitar) tarea programada en este PC
@@ -31,7 +32,7 @@ echo  11. Ver estado y proxima ejecucion de la tarea
 echo  12. Reparar rutas (si movio esta carpeta de lugar)
 echo   0. Salir
 echo.
-set /p opcion="Seleccione una opcion (0-12): "
+set /p opcion="Seleccione una opcion (0-13): "
 
 if "%opcion%"=="1" goto VALIDAR
 if "%opcion%"=="2" goto EJECUTAR
@@ -45,6 +46,7 @@ if "%opcion%"=="9" goto ACTIVAR_TAREA
 if "%opcion%"=="10" goto DESACTIVAR_TAREA
 if "%opcion%"=="11" goto ESTADO_TAREA
 if "%opcion%"=="12" goto REPARAR_RUTA
+if "%opcion%"=="13" goto DESTINATARIOS
 if "%opcion%"=="0" exit /b
 goto MENU
 
@@ -88,6 +90,12 @@ goto MENU
 :CRED_CORREO
 echo.
 .\.venv\Scripts\python.exe principal.py --configurar-correo
+.\.venv\Scripts\python.exe principal.py --configurar-destinatarios
+pause
+goto MENU
+
+:DESTINATARIOS
+echo.
 .\.venv\Scripts\python.exe principal.py --configurar-destinatarios
 pause
 goto MENU

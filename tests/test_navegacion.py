@@ -31,6 +31,32 @@ DOCUMENTO = """<!-- class: ariba.sourcing.rfxui.PrintRFXEncode --><html><table><
 
 
 class TestNavegacion:
+    def test_evento_con_respuesta_enviada_se_excluye(self):
+        carpeta_programa = Path(__file__).resolve().parent.parent
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
+            carpeta_programa / ".datos" / "navegadores"
+        )
+        with tempfile.TemporaryDirectory() as carpeta, sync_playwright() as playwright:
+            navegador = playwright.chromium.launch()
+            pagina = navegador.new_page()
+            pagina.route(
+                "**/*",
+                lambda ruta: ruta.fulfill(
+                    status=200,
+                    content_type="text/html; charset=utf-8",
+                    body="""<span>Doc1 - 6001</span>
+                    <p>Ha enviado una respuesta para este evento. Gracias por participar.</p>
+                    <button>Imprimir información de evento</button>""",
+                ),
+            )
+            evento = SimpleNamespace(
+                identificador="Doc1", enlace="https://s3.ariba.com/evento"
+            )
+            documento, aviso = descargar_evento(pagina, evento, Path(carpeta))
+            assert documento is None
+            assert "respuesta ya enviada" in aviso
+            navegador.close()
+
     def test_login_con_sesion_de_propuestas_existente(self):
         carpeta_programa = Path(__file__).resolve().parent.parent
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(

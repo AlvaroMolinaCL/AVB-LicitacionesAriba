@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
 from src.ariba import (
     ServicioTemporalError,
     SesionExpiradaError,
@@ -46,6 +48,7 @@ class TestAriba:
         pagina = Mock(url="https://s3.ariba.com/evento")
         pagina.goto.return_value = None
         pagina.locator.return_value.count.return_value = 0
+        pagina.get_by_text.return_value.first.is_visible.return_value = False
         evento = SimpleNamespace(
             identificador="Doc1", titulo="6001", enlace="https://s3.ariba.com/evento"
         )
@@ -88,6 +91,50 @@ class TestAriba:
                 with pytest.raises(FileExistsError):
                     descargar_evento(pagina, evento, carpeta)
             assert (documento.read_text(encoding="utf-8")) == ("otro documento")
+
+    def test_descarga_excluye_evento_sin_boton_de_impresion(self):
+        pagina = Mock(url="https://s3.ariba.com/evento")
+        pagina.goto.return_value = None
+        pagina.locator.return_value.count.return_value = 0
+        encabezado = Mock()
+        encabezado.first.is_visible.return_value = True
+        aviso = Mock()
+        aviso.first.is_visible.return_value = False
+        pagina.get_by_text.side_effect = [encabezado, aviso]
+        pagina.get_by_role.return_value.wait_for.side_effect = PlaywrightTimeoutError(
+            "Tiempo agotado"
+        )
+        pagina.get_by_role.return_value.is_visible.return_value = False
+        evento = SimpleNamespace(identificador="Doc1", enlace=pagina.url)
+        with tempfile.TemporaryDirectory() as carpeta:
+            documento, motivo = descargar_evento(pagina, evento, Path(carpeta))
+        assert documento is None
+        assert "sin botón de impresión" in motivo
+
+    def test_no_excluye_si_no_se_confirma_el_evento(self):
+        pagina = Mock(url="https://s3.ariba.com/evento")
+        pagina.goto.return_value = None
+        pagina.locator.return_value.count.return_value = 0
+        pagina.get_by_text.return_value.first.wait_for.side_effect = (
+            PlaywrightTimeoutError("Tiempo agotado")
+        )
+        evento = SimpleNamespace(identificador="Doc1", enlace=pagina.url)
+        with tempfile.TemporaryDirectory() as carpeta:
+            with pytest.raises(PlaywrightTimeoutError):
+                descargar_evento(pagina, evento, Path(carpeta))
+
+    def test_no_excluye_si_la_sesion_expira_durante_la_espera(self):
+        pagina = Mock(url="https://s3.ariba.com/evento")
+        pagina.goto.return_value = None
+        pagina.locator.return_value.count.side_effect = [0, 1]
+        pagina.get_by_text.return_value.first.is_visible.return_value = False
+        pagina.get_by_role.return_value.wait_for.side_effect = PlaywrightTimeoutError(
+            "Tiempo agotado"
+        )
+        evento = SimpleNamespace(identificador="Doc1", enlace=pagina.url)
+        with tempfile.TemporaryDirectory() as carpeta:
+            with pytest.raises(SesionExpiradaError):
+                descargar_evento(pagina, evento, Path(carpeta))
 
     def test_descarga_identifica_redireccion_de_login_y_error_temporal(self):
         pagina = Mock(url="https://s3.ariba.com/evento")

@@ -304,14 +304,33 @@ def descargar_evento(pagina, evento, carpeta: Path) -> tuple[Path | None, str | 
         )
     if pagina.locator('#userid:visible, input[type="password"]:visible').count():
         raise SesionExpiradaError("Ariba redirigió al inicio de sesión")
-    boton = pagina.get_by_role("button", name="Imprimir información de evento")
-    boton.wait_for(timeout=60000)
-    if not url_ariba(pagina.url):
-        raise ValueError("El detalle redirigió a un sitio no autorizado")
     encabezado = pagina.get_by_text(
         re.compile(rf"^{re.escape(evento.identificador)}\s*-")
-    )
-    encabezado.first.wait_for(timeout=30000)
+    ).first
+    encabezado.wait_for(timeout=60000)
+    aviso_respuesta = pagina.get_by_text(
+        re.compile(r"Ha enviado una respuesta para este evento", re.I)
+    ).first
+    if aviso_respuesta.is_visible():
+        return None, f"{evento.identificador}: respuesta ya enviada; excluido"
+    boton = pagina.get_by_role("button", name="Imprimir información de evento")
+    try:
+        boton.wait_for(timeout=60000)
+    except PlaywrightTimeoutError:
+        if not url_ariba(pagina.url):
+            raise ValueError("El detalle redirigió a un sitio no autorizado")
+        if pagina.locator('#userid:visible, input[type="password"]:visible').count():
+            raise SesionExpiradaError("Ariba redirigió al inicio de sesión")
+        if not encabezado.is_visible():
+            raise
+        if aviso_respuesta.is_visible():
+            return None, f"{evento.identificador}: respuesta ya enviada; excluido"
+        if not boton.is_visible():
+            return None, f"{evento.identificador}: sin botón de impresión; excluido"
+    if not url_ariba(pagina.url):
+        raise ValueError("El detalle redirigió a un sitio no autorizado")
+    if aviso_respuesta.is_visible():
+        return None, f"{evento.identificador}: respuesta ya enviada; excluido"
     with tempfile.TemporaryDirectory(dir=carpeta) as directorio:
         temporal = Path(directorio) / "evento.descarga"
         print(f"{evento.identificador}: solicitando impresión del evento.", flush=True)
