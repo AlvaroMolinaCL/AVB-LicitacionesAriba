@@ -22,6 +22,7 @@ from src.ariba import (
 class TestAriba:
     def test_seleccion_informa_el_paso_que_agota_el_tiempo(self):
         pagina = Mock()
+        pagina.get_by_role.return_value.last.is_visible.return_value = False
         pagina.get_by_role.return_value.wait_for.side_effect = TimeoutError()
         with patch("builtins.print") as imprimir:
             with pytest.raises(TimeoutError):
@@ -29,6 +30,17 @@ class TestAriba:
         mensajes = [llamada.args[0] for llamada in imprimir.call_args_list]
         assert ("Ariba: esperando la lista de clientes.") in (mensajes)
         assert ("Ariba: seleccionando Codelco.") not in (mensajes)
+
+    def test_seleccion_recarga_hasta_que_aparezca_la_tabla(self):
+        pagina = Mock()
+        with patch(
+            "src.ariba.esperar_marco_eventos",
+            side_effect=[TimeoutError(), TimeoutError(), Mock()],
+        ) as esperar:
+            seleccionar_codelco(pagina)
+        assert esperar.call_count == 3
+        assert pagina.reload.call_count == 2
+        assert pagina.get_by_role.return_value.last.click.call_count == 3
 
     def test_descarga_parcial_no_bloquea_el_siguiente_intento(self):
         pagina = Mock(url="https://s3.ariba.com/evento")
@@ -90,6 +102,17 @@ class TestAriba:
             pagina.locator.return_value.count.return_value = 1
             with pytest.raises(SesionExpiradaError):
                 descargar_evento(pagina, evento, Path(carpeta))
+
+    def test_descarga_detiene_reintentos_ante_acceso_a_business_network(self):
+        pagina = Mock(url="https://portal.us.bn.cloud.ariba.com/login/")
+        pagina.goto.return_value = Mock(status=200)
+        evento = SimpleNamespace(
+            identificador="Doc1", titulo="6001", enlace="https://s3.ariba.com/evento"
+        )
+        with tempfile.TemporaryDirectory() as carpeta:
+            with pytest.raises(RuntimeError, match="Business Network.*iniciar sesión"):
+                descargar_evento(pagina, evento, Path(carpeta))
+        pagina.get_by_role.assert_not_called()
 
     def test_impresion_identifica_error_temporal(self):
         respuesta = Mock(status=503, headers={"content-type": "text/html"})

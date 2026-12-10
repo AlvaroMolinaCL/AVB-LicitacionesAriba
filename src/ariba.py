@@ -135,14 +135,17 @@ def capturar_impresion(pagina, boton, destino: Path) -> None:
         archivo.write(resultado[0])
 
 
-def esperar_marco_eventos(pagina, segundos: int = 45):
+def esperar_marco_eventos(pagina, segundos: int = 60):
     limite = time.monotonic() + segundos
     while time.monotonic() < limite:
         for marco in pagina.frames:
             try:
-                if marco.get_by_role(
-                    "heading", name="Filtros de búsqueda de eventos"
-                ).is_visible():
+                if (
+                    marco.get_by_role(
+                        "heading", name="Filtros de búsqueda de eventos"
+                    ).is_visible()
+                    and marco.get_by_title("Menú Opciones de tabla").first.is_visible()
+                ):
                     return marco
             except PlaywrightError:
                 if not marco.is_detached():
@@ -230,49 +233,35 @@ def iniciar_sesion(pagina, usuario: str | None, clave: str | None) -> None:
 def seleccionar_codelco(pagina) -> None:
     print("Ariba: abriendo propuestas y seleccionando Codelco.", flush=True)
     print("Ariba: esperando la lista de clientes.", flush=True)
-    pagina.get_by_role("link", name="Más...").wait_for(timeout=60000)
-    pagina.get_by_role("link", name="Más...").click()
-    print("Ariba: seleccionando Codelco.", flush=True)
-    pagina.get_by_role(
-        "link", name="Corporación Nacional del Cobre (Ambiente Productivo)"
-    ).click()
-    print("Ariba: esperando el panel de eventos de Codelco.", flush=True)
-    esperar_marco_eventos(pagina)
+    for intento in range(4):
+        cliente = pagina.get_by_role(
+            "link",
+            name=re.compile(
+                r"^Corporación Nacional del Cobre(?:\s*\(Ambiente Productivo\))?$", re.I
+            ),
+        ).last
+        if not cliente.is_visible():
+            pagina.get_by_role("link", name="Más...").wait_for(timeout=60000)
+            pagina.get_by_role("link", name="Más...").click()
+        print("Ariba: seleccionando Codelco.", flush=True)
+        cliente.click()
+        print("Ariba: esperando el panel de eventos de Codelco.", flush=True)
+        try:
+            esperar_marco_eventos(pagina)
+            break
+        except TimeoutError:
+            if intento == 3:
+                raise
+            print("Ariba: la tabla no cargó; recargando la página.", flush=True)
+            pagina.reload(wait_until="domcontentloaded", timeout=60000)
     print("Ariba: tabla de eventos disponible.", flush=True)
 
 
 def exportar_eventos(pagina, destino: Path) -> None:
     seleccionar_codelco(pagina)
     marco = esperar_marco_eventos(pagina)
-    etiqueta = marco.get_by_text("Estado del evento:", exact=True)
-    fila = marco.locator("tr").filter(has=etiqueta).last
-    selector = fila.get_by_role("combobox")
-    valor = selector.get_by_role("textbox").first
-    estado = (
-        lambda: valor.evaluate(
-            "elemento => elemento.tagName === 'INPUT' ? elemento.value : elemento.textContent"
-        )
-        .strip()
-        .casefold()
-    )
-    if estado() != "abierto":
-        opcion_abierto = marco.get_by_role("option", name="Abierto", exact=True)
-        for intento in range(3):
-            if not opcion_abierto.is_visible():
-                selector.click()
-            try:
-                opcion_abierto.wait_for(state="visible", timeout=2000)
-                opcion_abierto.click()
-                break
-            except PlaywrightTimeoutError:
-                if intento == 2:
-                    raise ServicioTemporalError(
-                        "No se pudo seleccionar el filtro Abierto"
-                    )
-    if estado() != "abierto":
-        raise ValueError("No fue posible verificar el filtro Abierto")
-    print("Ariba: buscando eventos abiertos y preparando exportación.", flush=True)
-    marco.get_by_role("button", name="Buscar", exact=True).click()
+    print("Ariba: preparando exportación de eventos.", flush=True)
+    pagina.keyboard.press("Escape")
     opciones = marco.get_by_title("Menú Opciones de tabla").first
     exportar = marco.get_by_role("menuitem", name="Exportar todas las filas")
     for intento in range(3):
@@ -304,6 +293,15 @@ def descargar_evento(pagina, evento, carpeta: Path) -> tuple[Path | None, str | 
         raise ServicioTemporalError(f"Ariba respondió con HTTP {respuesta.status}")
     if not url_ariba(pagina.url):
         raise ValueError("El detalle redirigió a un sitio no autorizado")
+    direccion = urlparse(pagina.url)
+    if (
+        direccion.hostname == "portal.us.bn.cloud.ariba.com"
+        and direccion.path.rstrip("/") == "/login"
+    ):
+        raise RuntimeError(
+            "Ariba Business Network solicita iniciar sesión para abrir el evento. "
+            "Revise el acceso a la cuenta antes de reanudar; los eventos pendientes se conservan."
+        )
     if pagina.locator('#userid:visible, input[type="password"]:visible').count():
         raise SesionExpiradaError("Ariba redirigió al inicio de sesión")
     boton = pagina.get_by_role("button", name="Imprimir información de evento")

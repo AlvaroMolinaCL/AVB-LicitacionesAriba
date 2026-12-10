@@ -68,6 +68,44 @@ class TestNavegacion:
             assert (pagina.locator("[data-seleccionado]").count()) == (1)
             navegador.close()
 
+    def test_seleccion_de_codelco_con_nombre_corto(self):
+        carpeta_programa = Path(__file__).resolve().parent.parent
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
+            carpeta_programa / ".datos" / "navegadores"
+        )
+        with sync_playwright() as playwright:
+            navegador = playwright.chromium.launch()
+            pagina = navegador.new_page()
+            pagina.set_default_timeout(1000)
+            pagina.set_content(
+                """<a href="#" onclick="document.querySelector('#clientes').hidden=false">Más...</a>
+                <div id="clientes" hidden>
+                <a href="#" onclick="this.dataset.seleccionado='si'">Corporación Nacional del Cobre</a></div>"""
+            )
+            with patch("src.ariba.esperar_marco_eventos"):
+                seleccionar_codelco(pagina)
+            assert pagina.locator("[data-seleccionado]").count() == 1
+            navegador.close()
+
+    def test_seleccion_con_menu_ya_abierto(self):
+        carpeta_programa = Path(__file__).resolve().parent.parent
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
+            carpeta_programa / ".datos" / "navegadores"
+        )
+        with sync_playwright() as playwright:
+            navegador = playwright.chromium.launch()
+            pagina = navegador.new_page()
+            pagina.set_default_timeout(1000)
+            pagina.set_content(
+                """<a href="#" onclick="document.querySelector('#clientes').hidden = !document.querySelector('#clientes').hidden">Más...</a>
+                <div id="clientes">
+                <a href="#" onclick="this.dataset.seleccionado='si'">Corporación Nacional del Cobre</a></div>"""
+            )
+            with patch("src.ariba.esperar_marco_eventos"):
+                seleccionar_codelco(pagina)
+            assert pagina.locator("[data-seleccionado]").count() == 1
+            navegador.close()
+
     def test_login_con_sesion_existente_tras_usuario(self):
         carpeta_programa = Path(__file__).resolve().parent.parent
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
@@ -169,6 +207,12 @@ class TestNavegacion:
             archivo = Path(carpeta) / "data.xls"
             exportar_eventos(pagina, archivo)
             assert (archivo.read_text()) == ("exportacion")
+            assert (
+                pagina.frame(url="**/eventos")
+                .locator("[role=combobox]")
+                .get_attribute("data-intentos")
+                is None
+            )
             evento = SimpleNamespace(
                 identificador="Doc1",
                 titulo="6001",
